@@ -6,12 +6,42 @@
 
 | 指标 | 准确率 |
 |------|--------|
-| **竞技比赛（正式赛事）** | **65.4%** ✅ |
-| 全部比赛（含友谊赛） | 63.6% |
+| **竞技比赛（正式赛事，留出验证）** | **60.5%** ✅ |
+| 全部比赛（含友谊赛） | 58.8% |
 | XGBoost 交叉验证 | 59.3% |
 | LightGBM 交叉验证 | 60.2% |
 
 > 竞技比赛（世界杯、预选赛、洲际杯等）准确率超过 60% 目标。友谊赛因结果不可预测性高，准确率相对较低。
+
+### 🎯 决策策略（argmax / draw_aware）
+
+系统支持两种将概率转化为预测结果的决策策略，可通过 `--strategy` 参数切换：
+
+| 策略 | 逻辑 | 适用场景 |
+|------|------|---------|
+| `argmax`（默认） | 取最高概率的结果 | 稳健，适合正常平局率（~23%）的赛事 |
+| `draw_aware` | 平局概率≥25% 时预测平局 + 接近度判断 | 高平局率赛事（如世界杯小组赛谨慎对战） |
+
+**双数据集验证结果：**
+
+| 数据集 | argmax（默认） | draw_aware | 平局率 |
+|--------|---------------|------------|--------|
+| 历史留出（2025 竞技, n=904） | **60.5%** ✅ | 59.2% | 23%（正常） |
+| 2026 世界杯实际（n=20） | 35.0% | **50.0%** | 40%（异常高） |
+
+**使用建议：**
+- 常规赛事预测：用默认 `argmax`（历史验证达标且稳健）
+- 世界杯小组赛等高平局率阶段：用 `draw_aware` 可提升平局识别
+
+```bash
+# 默认 argmax 策略
+python main.py predict --home "France" --away "Senegal"
+
+# 高平局率赛事用 draw_aware 策略
+python main.py predict --home "France" --away "Senegal" --strategy draw_aware
+```
+
+> ⚠️ **诚实说明**：draw_aware 是真实权衡而非免费提升——它在高平局率赛事上显著提升（35%→50%），但在正常平局率数据上略有退化（60.5%→59.2%）。2026 世界杯开局平局率 40% 远超历史 23%，即便用 draw_aware 仍未达 60%，主要受强队爆冷平局（小概率事件）影响。
 
 ## 🏗️ 系统架构
 
@@ -106,11 +136,14 @@ python main.py train
 ### 预测比赛
 
 ```bash
-# 预测单场比赛
+# 预测单场比赛（默认 argmax 策略）
 python main.py predict --home "Brazil" --away "Germany"
 
 # 预测有主场优势的比赛
 python main.py predict --home "England" --away "France" --home-advantage
+
+# 高平局率赛事用 draw_aware 策略（如世界杯小组赛）
+python main.py predict --home "France" --away "Senegal" --strategy draw_aware
 
 # 不使用 LLM 分析（更快）
 python main.py predict --home "Japan" --away "Morocco" --no-llm

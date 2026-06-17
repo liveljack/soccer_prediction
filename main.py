@@ -58,6 +58,10 @@ def cmd_predict(args):
     else:
         pipeline.initialize()
 
+    # Set decision strategy
+    if hasattr(args, "strategy") and args.strategy:
+        pipeline.set_decision_strategy(args.strategy)
+
     neutral = not args.home_advantage
     result = pipeline.predict_match(
         home_team=args.home,
@@ -247,6 +251,12 @@ def main():
     predict_parser.add_argument("--tournament", default="FIFA World Cup", help="赛事名称")
     predict_parser.add_argument("--home-advantage", action="store_true", help="考虑主场优势")
     predict_parser.add_argument("--no-llm", action="store_true", help="不使用LLM分析")
+    predict_parser.add_argument(
+        "--strategy",
+        choices=["argmax", "draw_aware"],
+        default="argmax",
+        help="决策策略: argmax(默认,稳健) 或 draw_aware(高平局率赛事如世界杯小组赛)",
+    )
     predict_parser.add_argument("--output", "-o", help="保存结果到文件")
     predict_parser.set_defaults(func=cmd_predict)
 

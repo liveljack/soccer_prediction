@@ -50,6 +50,11 @@ class EnsemblePredictor:
             poisson_model=self.poisson,
         )
         self.weights = self.config.model.ensemble_weights.copy()
+        # Decision strategy configuration
+        self._decision_strategy = self.config.decision_strategy
+        self._draw_threshold = self.config.draw_threshold
+        self._draw_closeness_margin = self.config.draw_closeness_margin
+        self._draw_boost_factor = self.config.draw_boost_factor
         self._is_trained = False
         self._validation_accuracy: float = 0.0
 
@@ -187,8 +192,8 @@ class EnsemblePredictor:
         # Weighted ensemble combination
         ensemble_probs = self._combine_predictions(model_probs)
 
-        # Determine predicted outcome
-        predicted_outcome = max(ensemble_probs, key=ensemble_probs.get)
+        # Determine predicted outcome using the configured decision strategy
+        predicted_outcome = self._decide_outcome(ensemble_probs)
         confidence = ensemble_probs[predicted_outcome]
 
         return {
@@ -196,7 +201,42 @@ class EnsemblePredictor:
             "predicted_outcome": predicted_outcome,
             "confidence": confidence,
             "model_probabilities": model_probs,
+            "decision_strategy": self._decision_strategy,
         }
+
+    def _decide_outcome(self, probs: dict[str, float]) -> str:
+        """
+        Convert outcome probabilities to a single predicted outcome.
+
+        Supports configurable decision strategies (see AppConfig.decision_strategy):
+          - "argmax":     pick the highest-probability outcome (robust default)
+          - "draw_aware": boost draw prediction for high-draw-rate tournaments
+
+        The draw_aware strategy helps when a tournament has an abnormally high draw
+        rate (e.g. cautious World Cup group-stage matches), but it slightly reduces
+        accuracy on normal-draw-rate data — choose based on the expected draw rate.
+        """
+        strategy = self._decision_strategy
+
+        if strategy == "draw_aware":
+            # Apply a multiplicative boost to the draw probability first
+            boosted = {
+                "home_win": probs["home_win"],
+                "draw": probs["draw"] * self._draw_boost_factor,
+                "away_win": probs["away_win"],
+            }
+            # Hard threshold: high draw probability → predict draw
+            if probs["draw"] >= self._draw_threshold:
+                return "draw"
+            # Closeness: when the top two outcomes are nearly tied, prefer draw
+            sorted_vals = sorted(probs.values(), reverse=True)
+            if (sorted_vals[0] - sorted_vals[1] < self._draw_closeness_margin
+                    and probs["draw"] > 0.20):
+                return "draw"
+            return max(boosted, key=boosted.get)
+
+        # Default: argmax
+        return max(probs, key=probs.get)
 
     def predict_with_analysis(
         self,
@@ -596,6 +636,10 @@ class EnsemblePredictor:
             "weights": self.weights,
             "is_trained": self._is_trained,
             "validation_accuracy": self._validation_accuracy,
+            "decision_strategy": self._decision_strategy,
+            "draw_threshold": self._draw_threshold,
+            "draw_closeness_margin": self._draw_closeness_margin,
+            "draw_boost_factor": self._draw_boost_factor,
         }
         meta_path = os.path.join(directory, "ensemble_meta.json")
         with open(meta_path, "w") as f:
@@ -639,6 +683,10 @@ class EnsemblePredictor:
             self.weights = meta.get("weights", self.weights)
             self._is_trained = meta.get("is_trained", False)
             self._validation_accuracy = meta.get("validation_accuracy", 0.0)
+            self._decision_strategy = meta.get("decision_strategy", self._decision_strategy)
+            self._draw_threshold = meta.get("draw_threshold", self._draw_threshold)
+            self._draw_closeness_margin = meta.get("draw_closeness_margin", self._draw_closeness_margin)
+            self._draw_boost_factor = meta.get("draw_boost_factor", self._draw_boost_factor)
 
         # Update feature builder
         self.feature_builder = FeatureBuilder(

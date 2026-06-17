@@ -111,6 +111,13 @@ class AppConfig:
     confidence_threshold: float = 0.55  # Minimum probability to make a prediction
     test_split_ratio: float = 0.2
     validation_seasons: int = 2  # Use last N years for validation
+    # Decision strategy for converting probabilities to a predicted outcome:
+    #   "argmax"      — pick highest probability (default, robust on normal draw rates)
+    #   "draw_aware"  — boost draw prediction for high-draw-rate tournaments (e.g. WC group stage)
+    decision_strategy: str = "argmax"
+    draw_threshold: float = 0.25       # draw_aware: predict draw if P(draw) >= threshold
+    draw_closeness_margin: float = 0.12  # draw_aware: also predict draw if top-2 probs within this margin
+    draw_boost_factor: float = 1.0     # multiplicative boost on P(draw) before argmax (1.0 = no boost)
 
 
 # Global config singleton

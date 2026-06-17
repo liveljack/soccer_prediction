@@ -104,6 +104,17 @@ class PredictionPipeline:
         logger.info(f"Model training complete. Validation accuracy: {metrics.get('validation_metrics', {}).get('accuracy', 0):.4f}")
         return metrics
 
+    def set_decision_strategy(self, strategy: str = "argmax") -> None:
+        """
+        Set the decision strategy for converting probabilities to outcomes.
+
+        Args:
+            strategy: "argmax" (robust default) or "draw_aware"
+                      (boosts draw prediction for high-draw-rate tournaments)
+        """
+        self.ensemble._decision_strategy = strategy
+        logger.info(f"Decision strategy set to: {strategy}")
+
     def load_trained_models(self) -> bool:
         """
         Load previously trained models.
