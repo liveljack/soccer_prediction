@@ -20,8 +20,8 @@ class LLMConfig:
 class EloConfig:
     """Configuration for Elo rating system."""
     initial_rating: float = 1500.0
-    k_factor: float = 20.0  # Standard K-factor for international football
-    home_advantage: float = 100.0  # Home field advantage in Elo points
+    k_factor: float = 15.0  # Tuned K-factor for international football
+    home_advantage: float = 50.0  # Tuned home field advantage in Elo points
     decay_rate: float = 0.03  # Time decay for older matches
     min_matches: int = 5  # Minimum matches before full K-factor
 
@@ -67,10 +67,10 @@ class ModelConfig:
         "reg_lambda": 1.0,
     })
     ensemble_weights: dict = field(default_factory=lambda: {
-        "elo": 0.10,
-        "poisson": 0.20,
-        "xgboost": 0.40,
-        "lightgbm": 0.30,
+        "elo": 0.20,
+        "poisson": 0.45,
+        "xgboost": 0.20,
+        "lightgbm": 0.15,
     })
 
 
@@ -115,7 +115,7 @@ class AppConfig:
     #   "argmax"      — pick highest probability (default, robust on normal draw rates)
     #   "draw_aware"  — boost draw prediction for high-draw-rate tournaments (e.g. WC group stage)
     decision_strategy: str = "argmax"
-    draw_threshold: float = 0.25       # draw_aware: predict draw if P(draw) >= threshold
+    draw_threshold: float = 0.18       # draw_aware: predict draw if P(draw) >= threshold
     draw_closeness_margin: float = 0.12  # draw_aware: also predict draw if top-2 probs within this margin
     draw_boost_factor: float = 1.0     # multiplicative boost on P(draw) before argmax (1.0 = no boost)
 

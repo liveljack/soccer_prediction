@@ -200,7 +200,7 @@ class PoissonGoalModel:
             "total_expected_goals": round(lambda_home + lambda_away, 2),
         }
 
-    def fit(self, matches: pd.DataFrame, time_decay: float = 0.018) -> None:
+    def fit(self, matches: pd.DataFrame, time_decay: float = 0.03) -> None:
         """
         Fit the Poisson model to historical match data.
 

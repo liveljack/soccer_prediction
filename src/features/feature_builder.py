@@ -63,6 +63,11 @@ class FeatureBuilder:
         # Sort by date to ensure chronological processing
         matches = matches.sort_values("date").reset_index(drop=True)
 
+        # Reset team stats so each build_features call is independent and
+        # avoids double-counting when called multiple times (e.g. train then
+        # train+val). Stats accumulate chronologically within this call only.
+        self._team_stats = {}
+
         features_list = []
 
         for idx, row in matches.iterrows():

@@ -166,31 +166,22 @@ class EnsemblePredictor:
         if not self._is_trained:
             raise RuntimeError("Ensemble not trained. Call train() first.")
 
-        # Get predictions from each model
-        model_probs = {}
+        ensemble_probs, model_probs = self._compute_probabilities(
+            home_team, away_team, neutral, tournament
+        )
 
-        # Elo prediction
-        elo_probs = self.elo.predict_outcome(home_team, away_team, neutral)
-        model_probs["elo"] = elo_probs
-
-        # Poisson prediction
-        poisson_probs = self.poisson.predict_outcome(home_team, away_team, neutral)
-        model_probs["poisson"] = poisson_probs
-
-        # ML prediction
-        try:
-            # Build features for this match
-            feat = self._build_prediction_features(
-                home_team, away_team, neutral, tournament
+        # For neutral matches, symmetrize: the home/away ordering is arbitrary,
+        # so average the prediction with the swapped-ordering prediction. This
+        # removes ordering bias and improves away-win recall on neutral matches.
+        if neutral:
+            swapped_probs, _ = self._compute_probabilities(
+                away_team, home_team, neutral, tournament
             )
-            ml_probs = self.ml.predict_single(feat)
-            model_probs["xgboost"] = ml_probs  # ML predictor averages XGB and LGBM
-        except Exception as e:
-            logger.warning(f"ML prediction failed: {e}. Using fallback.")
-            model_probs["xgboost"] = elo_probs  # Fallback to Elo
-
-        # Weighted ensemble combination
-        ensemble_probs = self._combine_predictions(model_probs)
+            ensemble_probs = normalize_probabilities({
+                "home_win": (ensemble_probs["home_win"] + swapped_probs["away_win"]) / 2,
+                "draw": (ensemble_probs["draw"] + swapped_probs["draw"]) / 2,
+                "away_win": (ensemble_probs["away_win"] + swapped_probs["home_win"]) / 2,
+            })
 
         # Determine predicted outcome using the configured decision strategy
         predicted_outcome = self._decide_outcome(ensemble_probs)
@@ -203,6 +194,39 @@ class EnsemblePredictor:
             "model_probabilities": model_probs,
             "decision_strategy": self._decision_strategy,
         }
+
+    def _compute_probabilities(
+        self,
+        home_team: str,
+        away_team: str,
+        neutral: bool,
+        tournament: str,
+    ) -> tuple[dict, dict]:
+        """Compute per-model and combined probabilities for one ordering."""
+        model_probs = {}
+
+        # Elo prediction
+        elo_probs = self.elo.predict_outcome(home_team, away_team, neutral)
+        model_probs["elo"] = elo_probs
+
+        # Poisson prediction
+        poisson_probs = self.poisson.predict_outcome(home_team, away_team, neutral)
+        model_probs["poisson"] = poisson_probs
+
+        # ML prediction
+        try:
+            feat = self._build_prediction_features(
+                home_team, away_team, neutral, tournament
+            )
+            ml_probs = self.ml.predict_single(feat)
+            model_probs["xgboost"] = ml_probs  # ML predictor averages XGB and LGBM
+        except Exception as e:
+            logger.warning(f"ML prediction failed: {e}. Using fallback.")
+            model_probs["xgboost"] = elo_probs  # Fallback to Elo
+
+        ensemble_probs = self._combine_predictions(model_probs)
+        return ensemble_probs, model_probs
+
 
     def _decide_outcome(self, probs: dict[str, float]) -> str:
         """
@@ -219,21 +243,15 @@ class EnsemblePredictor:
         strategy = self._decision_strategy
 
         if strategy == "draw_aware":
-            # Apply a multiplicative boost to the draw probability first
-            boosted = {
-                "home_win": probs["home_win"],
-                "draw": probs["draw"] * self._draw_boost_factor,
-                "away_win": probs["away_win"],
-            }
             # Hard threshold: high draw probability → predict draw
             if probs["draw"] >= self._draw_threshold:
                 return "draw"
             # Closeness: when the top two outcomes are nearly tied, prefer draw
             sorted_vals = sorted(probs.values(), reverse=True)
             if (sorted_vals[0] - sorted_vals[1] < self._draw_closeness_margin
-                    and probs["draw"] > 0.20):
+                    and probs["draw"] >= self._draw_threshold):
                 return "draw"
-            return max(boosted, key=boosted.get)
+            return max(probs, key=probs.get)
 
         # Default: argmax
         return max(probs, key=probs.get)
@@ -433,28 +451,24 @@ class EnsemblePredictor:
         best_accuracy = 0.0
         best_weights = self.weights.copy()
 
-        # Expanded weight grid — favor ML models more aggressively
+        # Weight grid — Poisson is the strongest single model, so include
+        # Poisson-heavy options. ML adds value once features are built correctly.
         weight_options = [
-            # Pure ML
-            {"elo": 0.00, "poisson": 0.00, "xgboost": 0.50, "lightgbm": 0.50},
-            {"elo": 0.00, "poisson": 0.00, "xgboost": 0.55, "lightgbm": 0.45},
-            {"elo": 0.00, "poisson": 0.00, "xgboost": 0.45, "lightgbm": 0.55},
-            # Near-pure ML with tiny Poisson/Elo signal
-            {"elo": 0.02, "poisson": 0.03, "xgboost": 0.50, "lightgbm": 0.45},
-            {"elo": 0.02, "poisson": 0.03, "xgboost": 0.55, "lightgbm": 0.40},
-            {"elo": 0.03, "poisson": 0.07, "xgboost": 0.50, "lightgbm": 0.40},
-            {"elo": 0.03, "poisson": 0.07, "xgboost": 0.45, "lightgbm": 0.45},
-            # ML-heavy
-            {"elo": 0.05, "poisson": 0.10, "xgboost": 0.50, "lightgbm": 0.35},
-            {"elo": 0.05, "poisson": 0.10, "xgboost": 0.45, "lightgbm": 0.40},
-            {"elo": 0.05, "poisson": 0.05, "xgboost": 0.50, "lightgbm": 0.40},
-            {"elo": 0.05, "poisson": 0.15, "xgboost": 0.45, "lightgbm": 0.35},
-            {"elo": 0.10, "poisson": 0.10, "xgboost": 0.45, "lightgbm": 0.35},
+            # Poisson-dominant (Poisson is the best single model ~61.6%)
+            {"elo": 0.10, "poisson": 0.50, "xgboost": 0.25, "lightgbm": 0.15},
+            {"elo": 0.10, "poisson": 0.55, "xgboost": 0.20, "lightgbm": 0.15},
+            {"elo": 0.15, "poisson": 0.50, "xgboost": 0.20, "lightgbm": 0.15},
+            {"elo": 0.20, "poisson": 0.45, "xgboost": 0.20, "lightgbm": 0.15},
+            {"elo": 0.05, "poisson": 0.55, "xgboost": 0.25, "lightgbm": 0.15},
+            {"elo": 0.10, "poisson": 0.45, "xgboost": 0.30, "lightgbm": 0.15},
+            {"elo": 0.15, "poisson": 0.40, "xgboost": 0.30, "lightgbm": 0.15},
             # Balanced
-            {"elo": 0.10, "poisson": 0.20, "xgboost": 0.40, "lightgbm": 0.30},
-            {"elo": 0.15, "poisson": 0.25, "xgboost": 0.35, "lightgbm": 0.25},
-            # Poisson-heavy
-            {"elo": 0.05, "poisson": 0.30, "xgboost": 0.40, "lightgbm": 0.25},
+            {"elo": 0.15, "poisson": 0.35, "xgboost": 0.30, "lightgbm": 0.20},
+            {"elo": 0.20, "poisson": 0.30, "xgboost": 0.30, "lightgbm": 0.20},
+            {"elo": 0.10, "poisson": 0.30, "xgboost": 0.35, "lightgbm": 0.25},
+            # ML-heavier
+            {"elo": 0.10, "poisson": 0.25, "xgboost": 0.40, "lightgbm": 0.25},
+            {"elo": 0.05, "poisson": 0.20, "xgboost": 0.45, "lightgbm": 0.30},
         ]
 
         for weights in weight_options:
