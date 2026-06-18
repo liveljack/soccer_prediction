@@ -1,233 +1,235 @@
-# ⚽ 足球比赛预测系统 — 2026 FIFA 世界杯专用
+# ⚽ Soccer Match Prediction System
 
-> 基于 Elo 评分 + Dixon-Coles Poisson 模型 + XGBoost/LightGBM 集成学习 + GLM 大模型分析的混合预测系统
+> A hybrid prediction system combining Elo ratings + Dixon-Coles Poisson model + XGBoost/LightGBM ensemble learning + GLM LLM analysis
 
-## 📊 预测准确率
+> **Scope**: Trained on international football data (1872–2026, covering World Cups, continental cups, qualifiers, friendlies — 49,000+ matches). The system is not limited to 2026 FIFA World Cup forecasting; it applies to match outcome prediction and analysis across all kinds of international competitions (UEFA Euro, Copa América, Asian Cup, Africa Cup of Nations, World Cup qualifiers, etc.). It performs best on competitive official fixtures.
 
-严格留出验证（训练 2016-2024，测试 2025+，模型完全未见测试数据）：
+## 📊 Prediction Accuracy
 
-| 指标 | 准确率 |
-|------|--------|
-| **竞技比赛（2025-26，argmax 默认）** | **61.5%** |
-| 竞技比赛（2023 单年） | 64.8% |
-| 竞技比赛（2022-24 大样本, n=2411） | 61.6% |
-| 全部比赛（含友谊赛） | 58.8% |
-| **2026 世界杯实际（draw_aware, n=20）** | **55%** |
-| XGBoost 交叉验证 | 59.3% |
-| LightGBM 交叉验证 | 60.2% |
+Strict hold-out validation (train 2016–2024, test 2025+, models never see test data):
 
-> 竞技比赛准确率稳定在 61-62%，2023 年单年达 64.8%（接近 65%）。仅用比赛结果数据（无 xG/球员数据）已接近该数据集的能力上限。
+| Metric | Accuracy |
+|--------|----------|
+| **Competitive matches (2025-26, default argmax)** | **61.5%** |
+| Competitive matches (2023 single year) | 64.8% |
+| Competitive matches (2022-24 large sample, n=2411) | 61.6% |
+| All matches (incl. friendlies) | 58.8% |
+| **2026 World Cup actual (draw_aware, n=20)** | **55%** |
+| XGBoost cross-validation | 59.3% |
+| LightGBM cross-validation | 60.2% |
 
-### 🔧 算法优化要点
+> Competitive-match accuracy holds steady at 61–62%, reaching 64.8% for 2023 alone (near 65%). Using only match-result data (no xG / player data), this is close to the ceiling for this dataset.
 
-| 优化项 | 说明 |
-|--------|------|
-| 修复特征双重计数 bug | `build_features` 多次调用时重置 `_team_stats`，ML 特征从错误（46%）修正为正确（61%） |
-| Elo 调参 | K=15、主场优势=50（网格搜索得出） |
-| Poisson 调参 | 时间衰减=0.03（更重视近期比赛） |
-| 中立场对称化 | 中立场比赛对两种主客排列取平均，消除顺序偏差，客胜召回 61%→65% |
-| Poisson-heavy 集成权重 | 最优权重 elo=0.15 / poisson=0.40 / xgboost=0.30 / lightgbm=0.15 |
-| draw_aware 阈值校准 | 0.25→0.18，适配新模型的平局概率分布 |
+### 🔧 Algorithm Optimization Highlights
 
-### 🎯 决策策略（argmax / draw_aware）
+| Optimization | Description |
+|--------------|-------------|
+| Fixed feature double-counting bug | `build_features` resets `_team_stats` across calls; ML features corrected from wrong (46%) to correct (61%) |
+| Elo tuning | K=15, home advantage=50 (grid-searched) |
+| Poisson tuning | Time decay=0.03 (more weight on recent matches) |
+| Neutral-venue symmetrization | Average over both home/away orderings for neutral matches, removing order bias; away-win recall 61%→65% |
+| Poisson-heavy ensemble weights | Optimal weights elo=0.15 / poisson=0.40 / xgboost=0.30 / lightgbm=0.15 |
+| draw_aware threshold calibration | 0.25→0.18, adapted to the new model's draw-probability distribution |
 
-系统支持两种将概率转化为预测结果的决策策略，可通过 `--strategy` 参数切换：
+### 🎯 Decision Strategies (argmax / draw_aware)
 
-| 策略 | 逻辑 | 适用场景 |
-|------|------|---------|
-| `argmax`（默认） | 取最高概率的结果 | 稳健，适合正常平局率（~23%）的赛事 |
-| `draw_aware` | 平局概率≥18% 时预测平局 + 接近度判断 | 高平局率赛事（如世界杯小组赛谨慎对战） |
+The system supports two strategies for converting probabilities into a predicted outcome, switchable via the `--strategy` flag:
 
-**双数据集验证结果（严格留出）：**
+| Strategy | Logic | Use case |
+|----------|-------|----------|
+| `argmax` (default) | Pick the highest-probability outcome | Robust; suited to normal draw-rate (~23%) competitions |
+| `draw_aware` | Predict draw when P(draw)≥18% + closeness check | High draw-rate events (e.g. cautious World Cup group-stage games) |
 
-| 数据集 | argmax（默认） | draw_aware | 平局率 |
-|--------|---------------|------------|--------|
-| 历史留出（2025-26 竞技, n=904） | **61.5%** | 51.3% | 21%（正常） |
-| 2026 世界杯实际（n=20） | 35.0% | **55.0%** | 40%（异常高） |
+**Two-dataset validation results (strict hold-out):**
 
-**使用建议：**
-- 常规赛事预测：用默认 `argmax`（历史验证 61.5%，稳健）
-- 世界杯小组赛等高平局率阶段：用 `draw_aware`（世界杯验证 55%）
+| Dataset | argmax (default) | draw_aware | Draw rate |
+|---------|------------------|------------|-----------|
+| Historical hold-out (2025-26 competitive, n=904) | **61.5%** | 51.3% | 21% (normal) |
+| 2026 World Cup actual (n=20) | 35.0% | **55.0%** | 40% (abnormally high) |
+
+**Usage advice:**
+- Regular competitions: use default `argmax` (historically validated at 61.5%, robust)
+- High draw-rate stages such as World Cup group stage: use `draw_aware` (World Cup validation 55%)
 
 ```bash
-# 默认 argmax 策略
+# Default argmax strategy
 python main.py predict --home "France" --away "Senegal"
 
-# 高平局率赛事用 draw_aware 策略
+# draw_aware strategy for high draw-rate events
 python main.py predict --home "France" --away "Senegal" --strategy draw_aware
 ```
 
-> ⚠️ **诚实说明**：
-> - **draw_aware 是真实权衡**：它在高平局率赛事上显著提升（世界杯 35%→55%），但在正常平局率数据上退化（历史 61.5%→51.3%），故仅用于已知高平局率的赛事。
-> - **65% 历史准确率未稳定达成**：最优结果为 61.5%（2025-26）/ 64.8%（2023 单年）。仅用比赛结果数据时，3 分类足球预测的学术上限约 55-62%，平局难预测（即便概率校准良好，实力相近时平局也仅占 25-30%）是根本瓶颈。进一步提升需更丰富数据（xG、球员评级、阵容）。
+> ⚠️ **Honest notes**:
+> - **draw_aware is a genuine trade-off**: it improves substantially on high draw-rate events (World Cup 35%→55%) but degrades on normal draw-rate data (historical 61.5%→51.3%), so use it only for events known to have a high draw rate.
+> - **65% historical accuracy not stably achieved**: best results are 61.5% (2025-26) / 64.8% (2023 single year). With only match-result data, the academic ceiling for 3-way football prediction is ~55-62%; draws are inherently hard to predict (even with well-calibrated probabilities, draws only account for 25-30% when teams are evenly matched), which is the fundamental bottleneck. Further gains require richer data (xG, player ratings, lineups).
 
-## 🏗️ 系统架构
+## 🏗️ System Architecture
 
 ```
 soccer_analysis/
-├── main.py                         # CLI 入口
+├── main.py                         # CLI entry point
 ├── src/
 │   ├── data/
-│   │   └── collector.py            # 数据采集（Kaggle 国际赛事数据）
+│   │   └── collector.py            # Data collection (Kaggle international data)
 │   ├── features/
-│   │   └── feature_builder.py      # 特征工程（73个特征）
+│   │   └── feature_builder.py      # Feature engineering (73 features)
 │   ├── models/
-│   │   ├── elo.py                  # Elo 评分系统
-│   │   ├── poisson.py              # Dixon-Coles Poisson 进球模型
+│   │   ├── elo.py                  # Elo rating system
+│   │   ├── poisson.py              # Dixon-Coles Poisson goal model
 │   │   ├── ml_predictor.py         # XGBoost + LightGBM
-│   │   └── ensemble.py             # 加权集成预测器
+│   │   └── ensemble.py             # Weighted ensemble predictor
 │   ├── analysis/
-│   │   └── llm_analyzer.py         # GLM 大模型分析
+│   │   └── llm_analyzer.py         # GLM LLM analysis
 │   ├── pipeline/
-│   │   └── predictor.py            # 端到端预测管线
+│   │   └── predictor.py            # End-to-end prediction pipeline
 │   └── utils/
-│       ├── config.py               # 配置管理
-│       └── helpers.py              # 工具函数
+│       ├── config.py               # Configuration management
+│       └── helpers.py              # Utility functions
 ├── tests/
-│   └── test_prediction_system.py   # 单元测试 + 集成测试
-└── temp/                           # 临时文件（数据、模型）
-    ├── data/                       # 历史比赛数据
-    └── trained_models/             # 训练好的模型
+│   └── test_prediction_system.py   # Unit + integration tests
+└── temp/                           # Temporary files (data, models)
+    ├── data/                       # Historical match data
+    └── trained_models/             # Trained models
 ```
 
-## 🔬 核心模型
+## 🔬 Core Models
 
-### 1. Elo 评分系统
-- 基于 World Football Elo Ratings 算法
-- 支持赛事权重（世界杯 60、洲际杯 50、预选赛 40、友谊赛 20）
-- 主场优势调整（+100 Elo 分）
-- 时间衰减机制（长时间未比赛向初始分回归）
-- 平局概率建模（实力相近时平局概率约 28%）
+### 1. Elo Rating System
+- Based on the World Football Elo Ratings algorithm
+- Tournament weights (World Cup 60, continental cup 50, qualifier 40, friendly 20)
+- Home advantage adjustment (+100 Elo points)
+- Time-decay mechanism (long-inactive teams regress toward the initial rating)
+- Draw probability modeling (~28% when teams are evenly matched)
 
-### 2. Dixon-Coles Poisson 进球模型
-- 使用最大似然估计（MLE）拟合球队攻防参数
-- Dixon-Coles 低比分调整（0-0、1-0、0-1、1-1 概率修正）
-- 时间衰减加权（近期比赛权重更高）
-- 预测期望进球数和具体比分概率
+### 2. Dixon-Coles Poisson Goal Model
+- Maximum likelihood estimation (MLE) to fit team attack/defense parameters
+- Dixon-Coles low-score adjustment (probability correction for 0-0, 1-0, 0-1, 1-1)
+- Time-decay weighting (recent matches weighted higher)
+- Predicts expected goals and specific scoreline probabilities
 
-### 3. XGBoost + LightGBM 机器学习
-- 69 个特征输入（Elo/Poisson 特征 + 球队状态 + 对战记录）
-- 时间序列交叉验证（TimeSeriesSplit, 5折）
-- 正则化防过拟合（L1/L2 正则、子采样、早停）
+### 3. XGBoost + LightGBM Machine Learning
+- 69 input features (Elo/Poisson features + team form + head-to-head records)
+- Time-series cross-validation (TimeSeriesSplit, 5 folds)
+- Regularization to prevent overfitting (L1/L2 regularization, subsampling, early stopping)
 
-### 4. 集成预测
-- 加权平均融合各模型预测概率
-- 权重通过验证集网格搜索优化（Poisson 是最强单模型，故 Poisson-heavy）
-- 最优权重：Elo 15% + Poisson 40% + XGBoost 30% + LightGBM 15%
-- 中立场对称化：中立场比赛对两种主客排列取平均，消除顺序偏差
+### 4. Ensemble Prediction
+- Weighted average fusion of each model's predicted probabilities
+- Weights optimized via validation-set grid search (Poisson is the strongest single model, hence Poisson-heavy)
+- Optimal weights: Elo 15% + Poisson 40% + XGBoost 30% + LightGBM 15%
+- Neutral-venue symmetrization: average over both home/away orderings for neutral matches to remove order bias
 
-### 5. GLM 大模型分析
-- 使用 GLM-5 模型生成中文分析报告
-- 基于统计预测数据提供定性分析
-- 涵盖实力对比、攻防分析、关键因素
+### 5. GLM LLM Analysis
+- Uses the GLM-5 model to generate analysis reports
+- Provides qualitative analysis grounded in the statistical prediction data
+- Covers strength comparison, attack/defense analysis, key factors
 
-## 📐 特征工程（73 个特征）
+## 📐 Feature Engineering (73 features)
 
-| 特征类别 | 特征数量 | 示例 |
-|---------|---------|------|
-| Elo 评分 | 7 | elo_diff, elo_home_win_prob |
-| Poisson 进球 | 7 | expected_home_goals, poisson_draw_prob |
-| 近期状态 | 24 | home_win_rate_l5, away_avg_scored_l10 |
-| 主/客场状态 | 6 | home_home_win_rate, away_away_avg_conceded |
-| 交锋记录 | 5 | h2h_home_win_rate, h2h_avg_goals |
-| 进球趋势 | 8 | home_avg_goals_scored_l5, home_clean_sheet_rate |
-| 对比特征 | 4 | form_diff, scoring_strength_diff |
-| 动量特征 | 2 | home_momentum, away_momentum |
-| 比赛上下文 | 3 | is_friendly, is_neutral, home_days_since_last |
-| 其他 | 7 | home_total_matches 等 |
+| Feature category | Count | Examples |
+|------------------|-------|----------|
+| Elo ratings | 7 | elo_diff, elo_home_win_prob |
+| Poisson goals | 7 | expected_home_goals, poisson_draw_prob |
+| Recent form | 24 | home_win_rate_l5, away_avg_scored_l10 |
+| Home/away form | 6 | home_home_win_rate, away_away_avg_conceded |
+| Head-to-head | 5 | h2h_home_win_rate, h2h_avg_goals |
+| Goal trends | 8 | home_avg_goals_scored_l5, home_clean_sheet_rate |
+| Comparison features | 4 | form_diff, scoring_strength_diff |
+| Momentum features | 2 | home_momentum, away_momentum |
+| Match context | 3 | is_friendly, is_neutral, home_days_since_last |
+| Other | 7 | home_total_matches, etc. |
 
-## 🚀 快速开始
+## 🚀 Quick Start
 
-### 安装依赖
+### Install dependencies
 
 ```bash
 pip install pandas numpy scipy scikit-learn xgboost lightgbm anthropic
 ```
 
-### 训练模型
+### Train models
 
 ```bash
 python main.py train
 ```
 
-首次运行会自动下载 Kaggle 国际赛事历史数据（49,000+ 场比赛，1872-2026）。
+The first run automatically downloads historical Kaggle international match data (49,000+ matches, 1872–2026).
 
-### 预测比赛
+### Predict matches
 
 ```bash
-# 预测单场比赛（默认 argmax 策略）
+# Predict a single match (default argmax strategy)
 python main.py predict --home "Brazil" --away "Germany"
 
-# 预测有主场优势的比赛
+# Predict a match with home advantage
 python main.py predict --home "England" --away "France" --home-advantage
 
-# 高平局率赛事用 draw_aware 策略（如世界杯小组赛）
+# draw_aware strategy for high draw-rate events (e.g. World Cup group stage)
 python main.py predict --home "France" --away "Senegal" --strategy draw_aware
 
-# 不使用 LLM 分析（更快）
+# Skip LLM analysis (faster)
 python main.py predict --home "Japan" --away "Morocco" --no-llm
 
-# 保存结果到文件
+# Save the result to a file
 python main.py predict --home "Argentina" --away "Brazil" -o result.json
 ```
 
-### 评估准确率
+### Evaluate accuracy
 
 ```bash
 python main.py evaluate --sample-size 500
 ```
 
-### 2026 世界杯预测
+### 2026 World Cup prediction
 
 ```bash
 python main.py world-cup
 ```
 
-### 查看 Elo 排名
+### View Elo rankings
 
 ```bash
 python main.py rankings --top 20
 ```
 
-## 📝 预测输出示例
+## 📝 Example Prediction Output
 
 ```
 ==================================================
-  ⚽ 比赛预测: Brazil vs Germany
+  ⚽ Match Prediction: Brazil vs Germany
 ==================================================
-  📊 预测概率:
-     Brazil 胜: 56.1%
-     平局:      23.7%
-     Germany 胜: 20.2%
+  📊 Predicted probabilities:
+     Brazil win:  56.1%
+     Draw:        23.7%
+     Germany win: 20.2%
 
-  🏆 预测结果: 主队胜 (高信心)
+  🏆 Predicted outcome: Home win (high confidence)
 
-  ⚽ 预期比分: 1.8 - 0.9
-  📊 预期总进球: 2.7
+  ⚽ Expected score: 1.8 - 0.9
+  📊 Expected total goals: 2.7
 
-  📈 Elo评分:
-     Brazil: 1856.0
+  📈 Elo ratings:
+     Brazil:  1856.0
      Germany: 1723.0
-     差值: 133.0
+     Difference: 133.0
 
-  🔑 关键因素:
-     • Brazil队在Elo评分上有明显优势（差值: 133）
-     • 多数模型认同该预测结果
-     • 预测信心较高（最高概率: 56.1%）
+  🔑 Key factors:
+     • Brazil has a clear Elo advantage (difference: 133)
+     • Most models agree on this prediction
+     • High prediction confidence (top probability: 56.1%)
 ==================================================
 ```
 
-## 🧪 测试
+## 🧪 Tests
 
 ```bash
 python -m pytest tests/ -v
 ```
 
-25 个测试用例覆盖：工具函数、Elo 评分、Poisson 模型、特征工程、ML 预测器、集成模型、模型保存/加载。
+25 test cases covering: utility functions, Elo ratings, Poisson model, feature engineering, ML predictor, ensemble model, model save/load.
 
-## 🔧 配置
+## 🔧 Configuration
 
-LLM 配置在 `.claude/settings.json` 中：
+LLM configuration lives in `.claude/settings.json`:
 
 ```json
 {
@@ -239,15 +241,15 @@ LLM 配置在 `.claude/settings.json` 中：
 }
 ```
 
-模型超参数可在 `src/utils/config.py` 中调整。
+Model hyperparameters can be tuned in `src/utils/config.py`.
 
-## 📚 参考资料
+## 📚 References
 
-- [World Football Elo Ratings](https://www.eloratings.net/) — Elo 评分算法
-- [Dixon-Coles Model](https://dashee87.github.io/football/python/predicting-football-results-with-statistical-modelling-dixon-coles/) — Poisson 回归扩展
-- [FiveThirtyEight SPI](https://fivethirtyeight.com/methodology-world-cup-forecast/) — 世界杯预测方法论
-- [Kaggle International Football Results](https://www.kaggle.com/datasets/martj42/international-football-results-from-1872-to-2017) — 历史数据来源
-- [ML for Soccer Prediction (2024)](https://arxiv.org/pdf/2403.07669) — 机器学习足球预测综述
+- [World Football Elo Ratings](https://www.eloratings.net/) — Elo rating algorithm
+- [Dixon-Coles Model](https://dashee87.github.io/football/python/predicting-football-results-with-statistical-modelling-dixon-coles/) — Poisson regression extension
+- [FiveThirtyEight SPI](https://fivethirtyeight.com/methodology-world-cup-forecast/) — World Cup forecast methodology
+- [Kaggle International Football Results](https://www.kaggle.com/datasets/martj42/international-football-results-from-1872-to-2017) — Historical data source
+- [ML for Soccer Prediction (2024)](https://arxiv.org/pdf/2403.07669) — Survey of ML for soccer prediction
 
 ## 📄 License
 

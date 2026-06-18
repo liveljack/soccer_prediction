@@ -243,13 +243,19 @@ class EnsemblePredictor:
         strategy = self._decision_strategy
 
         if strategy == "draw_aware":
-            # Hard threshold: high draw probability → predict draw
-            if probs["draw"] >= self._draw_threshold:
+            # Only predict draw when it is genuinely competitive — i.e. the draw
+            # probability clears the threshold AND no single win outcome strongly
+            # dominates. This avoids wrongly predicting draw when one team is a
+            # clear favourite (e.g. 64% home win, 21% draw).
+            max_win = max(probs["home_win"], probs["away_win"])
+            if (probs["draw"] >= self._draw_threshold
+                    and probs["draw"] >= 0.5 * max_win):
                 return "draw"
             # Closeness: when the top two outcomes are nearly tied, prefer draw
             sorted_vals = sorted(probs.values(), reverse=True)
             if (sorted_vals[0] - sorted_vals[1] < self._draw_closeness_margin
-                    and probs["draw"] >= self._draw_threshold):
+                    and probs["draw"] >= self._draw_threshold
+                    and probs["draw"] >= 0.5 * max_win):
                 return "draw"
             return max(probs, key=probs.get)
 

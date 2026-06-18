@@ -23,6 +23,7 @@ fonts
 .github
 ossutil_output
 temp
+scripts
 
 **/~*.docx
 # Created by https://www.gitignore.io/api/flask,python,pycharm

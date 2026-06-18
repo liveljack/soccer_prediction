@@ -216,7 +216,7 @@ def cmd_rankings(args):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="⚽ 足球比赛预测系统 - 2026世界杯专用",
+        description="⚽ 足球比赛预测系统 - 支持世界杯及各类国际赛事",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 示例:
